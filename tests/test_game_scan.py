@@ -98,6 +98,35 @@ class ScanTests(unittest.TestCase):
         b, d = candidate_table_paths(self.game)
         self.assertEqual(b, [self.base])
         self.assertEqual(d, [])
+        result = scan_game_tables(self.game)
+        self.assertEqual(result.files, [self.base])
+        self.assertNotIn(333, result.items)
+
+    def test_bad_preferred_tables_fall_back_within_each_content_folder(self):
+        self.base.write_bytes(b'')
+        fallback_base = self.base.parent / 't_item.tbl'
+        fallback_base.write_bytes(make_tbl(5, 'Основной предмет'))
+        alternate_locale = self.base.parent.parent / 'dat' / 't_item.tbl'
+        alternate_locale.parent.mkdir()
+        alternate_locale.write_bytes(make_tbl(333, 'Другая локализация'))
+
+        broken_dlc = self.add_dlc('0001', 98, 'Повреждённая таблица')
+        broken_dlc.write_bytes(b'garbage')
+        fallback_dlc = broken_dlc.parent.parent / 'dat' / 't_item.tbl'
+        fallback_dlc.parent.mkdir()
+        fallback_dlc.write_bytes(make_tbl(98, 'Рабочая таблица DLC'))
+        next_pack = self.add_dlc('0002', 99, 'Следующий DLC')
+
+        result = scan_game_tables(self.game)
+        self.assertEqual(result.files, [fallback_base, fallback_dlc, next_pack])
+        self.assertEqual(set(result.items), {5, 98, 99})
+        self.assertEqual(result.base_count, 1)
+        self.assertEqual(result.added_by_dlc, 2)
+        self.assertEqual(result.items[5]['_source'], 'base')
+        self.assertEqual(result.items[98]['_source'], 'dlc')
+        self.assertEqual(len(result.errors), 2)
+        for error, path in zip(result.errors, (self.base, broken_dlc)):
+            self.assertTrue(error.startswith(f'{path.relative_to(self.game)}:'))
 
     def test_find_steam_game_in_other_library(self):
         steam = self.root / 'Steam'

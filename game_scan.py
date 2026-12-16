@@ -10,7 +10,7 @@ import os
 from pathlib import Path
 import re
 import tempfile
-from typing import Iterable
+from typing import Iterable, Iterator
 
 from catalog_core import parse_item_tbl
 from catalog_locale import catalog_locale
@@ -171,39 +171,30 @@ def find_game_install(configured: str | Path | None = None,
     return None
 
 
-def candidate_table_paths(root: Path) -> tuple[list[Path], list[Path]]:
-    """Order matters: localized dat_en first, fallback dat; base before DLC.
-
-    Returns (chosen base tables, chosen DLC tables). Each content folder yields
-    at most one primary table, avoiding accidental overwrites by other locales.
-    """
-    root = Path(root)
-    base_tables: list[Path] = []
+def _table_candidates(folder: Path) -> Iterator[Path]:
     for locale in ('dat_en', 'dat'):
-        folder = root / 'data' / 'text' / locale
         for name in ('t_item_en.tbl', 't_item.tbl'):
-            p = folder / name
-            if p.is_file():
-                base_tables.append(p)
-                break
-        if base_tables:
-            break
-    dlc_tables: list[Path] = []
+            path = folder / locale / name
+            if path.is_file():
+                yield path
+
+
+def _content_folders(root: Path) -> tuple[Path, list[Path]]:
+    root = Path(root)
     dlc_root = root / 'data' / 'dlc' / 'text'
     try:
         packs = sorted((p for p in dlc_root.iterdir() if p.is_dir()), key=lambda p: p.name.casefold())
     except OSError:
         packs = []
-    for pack in packs:
-        for locale in ('dat_en', 'dat'):
-            for name in ('t_item_en.tbl', 't_item.tbl'):
-                p = pack / locale / name
-                if p.is_file():
-                    dlc_tables.append(p)
-                    break
-            if dlc_tables and dlc_tables[-1].parent == pack / locale:
-                break
-    return base_tables, dlc_tables
+    return root / 'data' / 'text', packs
+
+
+def candidate_table_paths(root: Path) -> tuple[list[Path], list[Path]]:
+    """Return the preferred existing table for the base game and each DLC."""
+    base_folder, dlc_folders = _content_folders(root)
+    base = next(_table_candidates(base_folder), None)
+    dlc = [table for folder in dlc_folders if (table := next(_table_candidates(folder), None)) is not None]
+    return [base] if base is not None else [], dlc
 
 
 @dataclass
@@ -225,24 +216,31 @@ class ScanResult:
                 f'Конфликтов ID: {len(self.conflicts)}')
 
 
+def _read_first_table(folder: Path, result: ScanResult) -> tuple[Path, dict[int, dict]] | None:
+    for path in _table_candidates(folder):
+        try:
+            return path, parse_item_tbl(path)
+        except (ValueError, OSError) as exc:
+            result.errors.append(f'{path.relative_to(result.root)}: {exc}')
+    return None
+
+
 def scan_game_tables(root: str | Path) -> ScanResult:
     root = Path(root).expanduser().resolve()
     if not is_game_root(root):
         raise ValueError('Выбранная папка не содержит таблиц предметов Cold Steel III. '
                          'Нужна папка с каталогом data (корневая папка игры).')
     result = ScanResult(root)
-    base_files, dlc_files = candidate_table_paths(root)
-    for p in base_files + dlc_files:
-        try:
-            if p.stat().st_size > 16 * 1024 * 1024:
-                raise ValueError('Таблица слишком большая')
-            parsed = parse_item_tbl(p)
-        except (ValueError, OSError) as exc:
-            result.errors.append(f'{p.relative_to(root)}: {exc}')
+    base_folder, dlc_folders = _content_folders(root)
+    folders = [(base_folder, 'base')] + [(folder, 'dlc') for folder in dlc_folders]
+    for folder, source in folders:
+        loaded = _read_first_table(folder, result)
+        if loaded is None:
             continue
+        p, parsed = loaded
         result.files.append(p)
         locale=catalog_locale(parsed)
-        if p in base_files:
+        if source == 'base':
             result.base_count += len(parsed)
         for item_id, item in parsed.items():
             if item_id in result.items:
@@ -251,8 +249,8 @@ def scan_game_tables(root: str | Path) -> ScanResult:
                     result.conflicts.append(f'ID {item_id}: «{original["name"]}» / «{item["name"]}» ({p.relative_to(root)})')
                 # Main game/base or first DLC wins; collisions must not silently rename items.
                 continue
-            result.items[item_id] = {**item, '_source': 'dlc' if p in dlc_files else 'base','_locale':locale}
-            if p in dlc_files:
+            result.items[item_id] = {**item, '_source': source, '_locale': locale}
+            if source == 'dlc':
                 result.added_by_dlc += 1
     if not result.files:
         raise ValueError('Таблицы обнаружены, но прочитать ни одну не удалось:\n' + '\n'.join(result.errors[:5]))

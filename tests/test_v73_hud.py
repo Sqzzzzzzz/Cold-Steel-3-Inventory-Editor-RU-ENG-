@@ -61,11 +61,18 @@ class HUDAppearanceTests(unittest.TestCase):
     def test_right_panel_does_not_resize_or_move(self):
         self.app.show_page('catalog')
         self.app.geometry('1350x770+0+0')
-        self.app.update_idletasks()
+        self.app.update()
         self.assertEqual(self.app.right_panel.winfo_manager(),'pack')
         self.assertGreaterEqual(self.app.right_panel.winfo_width(),400)
         self.assertTrue(self.app.catalog_search_entry.winfo_viewable())
         self.assertTrue(self.app.all_tree.winfo_viewable())
+        original_geometry = self.app.right_panel.winfo_geometry()
+        self.app.show_page('tools')
+        self.app.update()
+        self.assertFalse(self.app.right_panel.winfo_viewable())
+        self.app.show_page('catalog')
+        self.app.update()
+        self.assertEqual(self.app.right_panel.winfo_geometry(), original_geometry)
 
     def test_language_switch_updates_canvas_tabs_without_reset(self):
         self.app.qty_var.set('27')

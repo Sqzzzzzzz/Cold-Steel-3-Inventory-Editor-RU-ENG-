@@ -72,6 +72,34 @@ class QtSmoke(unittest.TestCase):
         self.window.undo()
         self.assertEqual(self.window.core.save.get_quantity(20),2)
 
+    def test_catalog_and_inventory_keep_independent_sort_order(self):
+        catalog = self.window.cat_table
+        inventory = self.window.inv_table
+
+        def assert_order(table, ids, column, direction):
+            self.assertEqual([int(table.item(row,1).text()) for row in range(table.rowCount())],ids)
+            self.assertEqual(table.horizontalHeader().sortIndicatorSection(),column)
+            self.assertEqual(table.horizontalHeader().sortIndicatorOrder(),direction)
+
+        ascending = Qt.SortOrder.AscendingOrder
+        descending = Qt.SortOrder.DescendingOrder
+        catalog.horizontalHeader().sectionClicked.emit(3)
+        assert_order(catalog,[20,60],3,ascending)
+        catalog.horizontalHeader().sectionClicked.emit(3)
+        assert_order(catalog,[60,20],3,descending)
+
+        self.window.show_section('inventory')
+        inventory.horizontalHeader().sectionClicked.emit(1)
+        assert_order(inventory,[20,60],1,ascending)
+        assert_order(catalog,[60,20],3,descending)
+        inventory.horizontalHeader().sectionClicked.emit(1)
+        assert_order(inventory,[60,20],1,descending)
+
+        self.window.show_section('catalog')
+        catalog.horizontalHeader().sectionClicked.emit(1)
+        assert_order(catalog,[20,60],1,ascending)
+        assert_order(inventory,[60,20],1,descending)
+
     def test_save_copy_keeps_original(self):
         self.window.show_item(20)
         self.window.qty.setValue(5)

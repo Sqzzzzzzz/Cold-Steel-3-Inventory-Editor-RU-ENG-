@@ -85,7 +85,7 @@ class RefinedHUDTests(unittest.TestCase):
     def test_hud_dividers_and_right_panel_at_minimum_size(self):
         self.app.geometry('1350x770+0+0')
         self.app.show_page('catalog')
-        self.app.update_idletasks()
+        self.app.update()
         self.assertTrue(self.app._hud_details_rule.winfo_viewable())
         self.assertTrue(self.app._hud_identity_rule.winfo_viewable())
         self.assertGreaterEqual(self.app.right_panel.winfo_width(),400)
@@ -95,7 +95,7 @@ class RefinedHUDTests(unittest.TestCase):
     def test_compact_layout_keeps_description_and_save_commands_visible(self):
         self.app.geometry('1350x770+0+0')
         self.app.show_page('catalog')
-        self.app.update_idletasks()
+        self.app.update()
         self.assertTrue(self.app._right_compact)
         self.assertTrue(self.app.details.winfo_viewable())
         self.assertLessEqual(self.app.details.winfo_rooty()+self.app.details.winfo_height(),

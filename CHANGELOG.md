@@ -1,3 +1,9 @@
+# v7.10.0 — Windows updates
+
+- The Windows EXE checks GitHub Releases at startup and shows release notes before installing an update with your confirmation.
+- The catalog and inventory keep their sort settings independently.
+- Game scanning tries another item table in the same folder when the preferred table cannot be read.
+
 # v7.9.7 — Restore missing original item icons
 
 - Legacy translated catalogs now fill missing icon metadata from the matching English record. Russian text, source caches, explicit metadata and user overrides stay intact; the fix survives restart.

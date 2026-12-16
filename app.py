@@ -885,7 +885,7 @@ class Editor(tk.Tk):
         entry.bind('<FocusIn>',lambda _e:update(),add='+')
         entry.bind('<FocusOut>',lambda _e:update(),add='+')
         value.trace_add('write',update)
-        self.after_idle(update)
+        self._startup_jobs.append(self.after_idle(update))
         return hint
 
     def _redraw_header(self,width,height):
@@ -1003,7 +1003,7 @@ class Editor(tk.Tk):
         if key=='tools':
             self.right_panel.pack_forget()
         elif not self.right_panel.winfo_manager():
-            self.right_panel.pack(side='right',fill='y',padx=(10,0))
+            self.right_panel.pack(side='right',fill='y',padx=(10,0),before=self.main_panel)
 
     def add_one_each(self):
         self.qty_var.set('1')

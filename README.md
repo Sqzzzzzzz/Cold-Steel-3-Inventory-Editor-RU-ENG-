@@ -1,12 +1,12 @@
 <div align="center">
 
-# Cold Steel III Inventory Editor v7.9.7
+# Cold Steel III Inventory Editor v7.10.0
 
 **Unofficial save inventory editor for _The Legend of Heroes: Trails of Cold Steel III_**
 **Неофициальный редактор инвентаря сохранений для _The Legend of Heroes: Trails of Cold Steel III_**
 
 ![Platform: Windows](https://img.shields.io/badge/Platform-Windows-0078D4?logo=windows&logoColor=white)
-![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white)
+![Python 3.10–3.14](https://img.shields.io/badge/Python-3.10--3.14-3776AB?logo=python&logoColor=white)
 ![Languages: RU / EN](https://img.shields.io/badge/Interface-RU%20%7C%20EN-5667A3)
 [![License: MIT](https://img.shields.io/badge/License-MIT-2D8659)](LICENSE)
 
@@ -44,7 +44,7 @@
 
 ## Русский
 
-**Cold Steel III Inventory Editor** позволяет просматривать инвентарь и изменять количество предметов в файлах сохранений Windows-версии _Trails of Cold Steel III_. Версия 7.9.7 использует новый игровой интерфейс на PySide6 с русским и английским языками.
+**Cold Steel III Inventory Editor** позволяет просматривать инвентарь и изменять количество предметов в файлах сохранений Windows-версии _Trails of Cold Steel III_. Интерфейс PySide6 доступен на русском и английском языках.
 
 ### Возможности
 
@@ -61,7 +61,15 @@
 
 **Готовый EXE (рекомендуется):** открой раздел **Releases** справа на странице репозитория, скачай архив с Windows-версией, распакуй и запусти `CS3_Inventory_Editor.exe` (название может отличаться в зависимости от сборки). Устанавливать Python для такого EXE не нужно.
 
-**Запуск из исходников:** установи [Python 3.10+](https://www.python.org/downloads/), скачай исходный код, распакуй его и запусти `Запустить.bat`. Для ручного запуска: `python -m pip install -r requirements.txt`, затем `python qt_window.py`. Старый Tk-интерфейс остаётся в `app.py` для совместимости.
+Для запуска из исходников установи [64-разрядный Python 3.12](https://www.python.org/downloads/windows/) и запусти `Запустить.bat`. При установленном Python Install Manager версию 3.12 можно добавить командой `py install 3.12`. BAT-файлы предпочитают 3.12 при создании `.qt-preview-venv` и также поддерживают 64-разрядные версии 3.10–3.14. Если старое окружение создано несовместимым Python, переименуй `.qt-preview-venv` и запусти BAT-файл снова.
+
+Для ручного запуска установи зависимости командой `python -m pip install -r requirements.txt` в окружении с поддерживаемой версией Python и выполни `python qt_window.py`. Старый Tk-интерфейс доступен через `app.py`.
+
+### Обновления Windows EXE
+
+Редактор проверяет наличие обновлений при запуске. Для ручной проверки открой **Инструменты → Проверить обновления**. Если доступен новый стабильный выпуск, редактор покажет его версию и заметки с исправлениями и новыми возможностями. Скачивание и перезапуск начнутся после подтверждения.
+
+Если в старом EXE ещё нет команды проверки обновлений, один раз скачай выпуск с этой функцией и распакуй его в папку, где у тебя есть права на запись. В публикациях, в том числе на Reddit, можно использовать постоянную ссылку, которая ведёт на последний стабильный выпуск. [Последний выпуск на GitHub](https://github.com/Sqzzzzzzz/Cold-Steel-3-Inventory-Editor-RU-ENG-/releases/latest)
 
 ### Как пользоваться
 
@@ -106,7 +114,7 @@
 
 ## English
 
-**Cold Steel III Inventory Editor** is an unofficial Windows desktop tool for browsing and editing item quantities in _Trails of Cold Steel III_ save files. Version 7.9.7 provides the new PySide6 game-style interface in Russian and English.
+**Cold Steel III Inventory Editor** is an unofficial Windows desktop tool for browsing and editing item quantities in _Trails of Cold Steel III_ save files. Its PySide6 interface is available in Russian and English.
 
 ### Features
 
@@ -123,7 +131,15 @@
 
 **Windows EXE (recommended):** use the repository's **Releases** section, download the Windows build, extract it, and launch `CS3_Inventory_Editor.exe` (the filename may vary by build). Python is not required for the standalone EXE.
 
-**From source:** install [Python 3.10+](https://www.python.org/downloads/), download and extract the source code, then run `Запустить.bat`. To launch manually, run `python -m pip install -r requirements.txt`, then `python qt_window.py`. The legacy Tk interface remains available in `app.py`.
+To run from source, install [64-bit Python 3.12](https://www.python.org/downloads/windows/) and run `Запустить.bat`. With Python Install Manager, use `py install 3.12` to add it. The batch files prefer 3.12 when creating `.qt-preview-venv` and also support 64-bit Python 3.10–3.14. If an existing environment uses an incompatible Python, rename `.qt-preview-venv` and run the batch file again.
+
+To launch manually, run `python -m pip install -r requirements.txt` in an environment with a supported Python version, then run `python qt_window.py`. The legacy Tk interface remains available in `app.py`.
+
+### Windows EXE updates
+
+The editor checks for updates at startup. To check manually, open **Tools → Check for updates**. When a newer stable release is available, the editor shows its version and release notes. The download and restart begin after you confirm.
+
+If your older EXE has no update command, download a release with this feature once and extract it to a folder you can write to. The permanent release link is suitable for Reddit and other posts. [Latest release on GitHub](https://github.com/Sqzzzzzzz/Cold-Steel-3-Inventory-Editor-RU-ENG-/releases/latest)
 
 ### How to use
 
@@ -176,6 +192,10 @@ python -m pytest -q
 ```
 
 The repository also includes GitHub Actions workflows for automated tests and Windows EXE builds. See [CONTRIBUTING.md](CONTRIBUTING.md), [CHANGELOG.md](CHANGELOG.md) and [SECURITY.md](SECURITY.md).
+
+On Windows, `Проверить_Qt_GUI_БЕТА.bat` runs the Windows CI test selection. `Собрать_EXE.bat` builds the EXE and ZIP. Install Python with Tcl/Tk to run the legacy GUI tests or build the EXE. The build extracts its Windows icon from the Tk DLL.
+
+When preparing a stable release, set the new `VERSION` in `app_info.py` and update `RELEASE_NOTES.md` with a short list of fixes and additions in Russian and English. The editor displays the published GitHub release description. Attach the workflow-generated `CS3_Inventory_Editor_v<VERSION>_Windows.zip` to the matching `v<VERSION>` release and verify that GitHub lists its SHA-256 digest. The updater uses this digest to verify the downloaded ZIP. Use a short description with simple lists so the notes are readable inside the editor.
 
 ## License, attribution & disclaimer / Лицензия и отказ от ответственности
 

@@ -326,7 +326,9 @@ class AuditQtTests(unittest.TestCase):
 
     def test_sort_restores_only_selected_item_ids(self):
         w=self.win;w.filter_group='all';w.update_tables();w.cat_table.selectRow(0)
-        selected=w.selected_ids(w.cat_table);w.sort_key=('catalog',1,True);w.update_tables()
+        selected=w.selected_ids(w.cat_table)
+        w.sort_rows('catalog',1)
+        w.sort_rows('catalog',1)
         self.assertEqual(w.selected_ids(w.cat_table),selected)
         self.assertFalse(w.bulk_bar.isVisible())
         w.apply_bulk(7);self.assertEqual(w.core.quantity(selected[0]),7)
@@ -367,7 +369,9 @@ class AuditQtTests(unittest.TestCase):
         self.assertNotRegex(w.scan_state.text(),r'[А-Яа-яЁё]');self.assertIn('could not',w.scan_state.text())
 
     def test_pending_input_is_preserved_by_sort_and_confirmed_before_discard(self):
-        w=self.win;w.show_item(3207);w.qty.setValue(9);w.sort_key=('catalog',1,True);w.update_tables()
+        w=self.win;w.show_item(3207);w.qty.setValue(9)
+        w.sort_rows('catalog',1)
+        w.sort_rows('catalog',1)
         self.assertEqual(w.qty.value(),9);self.assertTrue(w.has_pending_quantity())
         with patch.object(QMessageBox,'question',return_value=QMessageBox.StandardButton.No) as ask:
             self.assertFalse(w.confirm_dirty());ask.assert_called_once()

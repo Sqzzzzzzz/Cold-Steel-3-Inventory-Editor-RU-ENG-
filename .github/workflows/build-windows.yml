@@ -35,7 +35,7 @@ jobs:
           python-version: '3.12'
       - name: Install runtime, test and build dependencies
         shell: pwsh
-        run: python -m pip install -r requirements-qt.txt -r requirements-dev.txt 'pyinstaller>=6,<7' pefile
+        run: python -m pip install -r requirements-qt.txt -r requirements-dev.txt 'pyinstaller>=6.10,<7' pefile
       - name: Run regression tests
         shell: pwsh
         run: >

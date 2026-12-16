@@ -114,7 +114,7 @@ class ScanWorker(QObject):
 
 
 class MainWindow(QMainWindow):
-    def __init__(self,core=None):
+    def __init__(self,core=None,*,enable_updates=False):
         super().__init__()
         self.core=core if core is not None else EditorCore()
         self.setWindowTitle(f'{APP_NAME} v{VERSION}')
@@ -127,6 +127,7 @@ class MainWindow(QMainWindow):
         self.active_item_id=None
         self.filter_group='all'
         self.inv_filter_group='all'
+        self._table_sort={}
         self.scan_thread=None
         self.scan_worker=None
         self._startup_dismissed=False
@@ -147,6 +148,10 @@ class MainWindow(QMainWindow):
         self._quantity_user_edited=False
         self._setting_quantity=False
         self.language=self.core.language
+        self.updater=None
+        if enable_updates:
+            from qt_update import UpdateController
+            self.updater=UpdateController(self)
         self._qt_setup()
         self.make_ui()
         self.retranslate()
@@ -351,7 +356,6 @@ class MainWindow(QMainWindow):
         table.setItemDelegate(HudTableDelegate(table))
         table.horizontalHeader().setFixedHeight(38)
         table.horizontalHeader().setSortIndicatorShown(True)
-        table.horizontalHeader().setSortIndicator(1,Qt.SortOrder.AscendingOrder)
         table.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOn)
         table.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         table.setWordWrap(False)
@@ -453,6 +457,9 @@ class MainWindow(QMainWindow):
                 b.setMinimumHeight(40);b.setMaximumHeight(42)
                 pl.addWidget(b)
                 self.tool_btns.append((title,b))
+            if i==3 and self.updater is not None:
+                self.updater.button=add_button('',self.updater.check_manually)
+                pl.addWidget(self.updater.button)
             pl.addStretch();grid.addWidget(pane,1+i//2,i%2)
             self.tool_groups.append((lbl,items))
         self.scan_state=glass_label('Сканирование ещё не выполнялось','muted',11)
@@ -667,6 +674,8 @@ class MainWindow(QMainWindow):
              label.setText(t(ru,en))
         for ru,btn in self.tool_btns:
             btn.setText(t(ru, TOOL_EN.get(ru,ru)))
+        if self.updater is not None:
+            self.updater.retranslate()
         self._refresh_section_headers()
         if getattr(self,'_notice_text',None):self.notice.setText(self.msg(*self._notice_text))
         self.resizeEvent_as_layout()
@@ -801,9 +810,9 @@ class MainWindow(QMainWindow):
                 self.inv_filter_group=value;self.inv_favorites_only=False;self.inv_quick_favorite.setChecked(False)
             self.update_tables()
 
-    def sort_rows(self,kind,column):
-        self.sort_key=(kind,column,getattr(self,'sort_key',(None,None,False))[2]^True if
-                       getattr(self,'sort_key',(None,None,False))[:2]==(kind,column) else False)
+    def sort_rows(self, kind, column):
+        last_column, descending = self._table_sort.get(kind, (None, False))
+        self._table_sort[kind] = (column, column == last_column and not descending)
         self.update_tables()
 
     def _icon(self,item_id,record):
@@ -883,18 +892,21 @@ class MainWindow(QMainWindow):
                       for idx in table.selectionModel().selectedRows() if table.item(idx.row(),0)}
             current=table.currentItem()
             current_id=table.item(current.row(),0).data(Qt.ItemDataRole.UserRole) if current and table.item(current.row(),0) else None
-            rows=self._rows_for(kind)
-            if getattr(self,'sort_key',(None,None,False))[0]==kind:
-                col,rev=self.sort_key[1:]
-                def sortrow(r):
-                    if col==0:return r[1].casefold()
-                    if col==1:return r[0]
-                    if col==2:return category_of(r[4])
-                    return r[3]
-                rows.sort(key=sortrow,reverse=rev)
-            else:rows.sort(key=lambda r:r[0])
-            if getattr(self,'sort_key',(None,None,False))[0]==kind:
-                table.horizontalHeader().setSortIndicator(self.sort_key[1],Qt.SortOrder.DescendingOrder if self.sort_key[2] else Qt.SortOrder.AscendingOrder)
+            rows = self._rows_for(kind)
+            column, descending = self._table_sort.get(kind, (1, False))
+
+            def sort_key(row):
+                if column == 0:
+                    return row[1].casefold()
+                if column == 1:
+                    return row[0]
+                if column == 2:
+                    return category_of(row[4])
+                return row[3]
+
+            rows.sort(key=sort_key, reverse=descending)
+            direction = Qt.SortOrder.DescendingOrder if descending else Qt.SortOrder.AscendingOrder
+            table.horizontalHeader().setSortIndicator(column, direction)
             table.blockSignals(True);table.setUpdatesEnabled(False)
             table.clearSelection();table.setCurrentItem(None)
             table.setRowCount(len(rows))
@@ -1326,11 +1338,13 @@ class MainWindow(QMainWindow):
         else:super().keyPressEvent(event)
 
     def closeEvent(self,event):
+        if self.updater is not None and not self.updater.check_close():event.ignore();return
         if not self.confirm_dirty():event.ignore();return
         if self.scan_thread and self.scan_thread.isRunning():
             QMessageBox.information(self,'CS3',self.msg('Дождись завершения сканирования игры.',
                                                    'Please wait until game scanning finishes.'))
             event.ignore();return
+        if self.updater is not None and not self.updater.install_on_close():event.ignore();return
         super().closeEvent(event)
 
 
@@ -1358,6 +1372,12 @@ CATEGORY_EN={'quartz_normal':'Standard quartz','quartz_master':'Master quartz',
 
 
 def main():
+    from update_install import (
+        apply_update_from_cli, can_install_update, cleanup_failed_updates, mark_update_ready,
+    )
+    if sys.argv[1:2]==['--apply-update']:
+        return apply_update_from_cli(sys.argv[2:])
+    update_directory = Path(sys.argv[2]) if sys.argv[1:2]==['--cleanup-update'] and len(sys.argv)==3 else None
     app=QApplication(sys.argv)
     app.setApplicationName(APP_NAME)
     app.setApplicationVersion(VERSION)
@@ -1369,12 +1389,20 @@ def main():
     if '--demo' in sys.argv:
         from preview_demo import create_demo_window
         window=create_demo_window()
-    else:window=MainWindow()
+    else:
+        enable_updates=can_install_update()
+        if enable_updates:
+            cleanup_failed_updates()
+        window=MainWindow(enable_updates=enable_updates)
     screen=app.primaryScreen()
     if screen:
         available=screen.availableGeometry()
         window.resize(min(window.width(),max(1280,available.width())),min(window.height(),max(720,available.height())))
     window.show()
+    if update_directory is not None:
+        QTimer.singleShot(0, lambda: mark_update_ready(update_directory))
+    if window.updater is not None:
+        window.updater.schedule_check()
     if '--smoke-test' in sys.argv and '--demo' in sys.argv:
         # Packaging check: render real widgets and exit without profile IO.
         def verify_package():
