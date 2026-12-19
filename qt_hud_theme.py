@@ -83,8 +83,15 @@ QLabel#saveStateChip[state="dirty"] {color:#FFE6B6;border-color:#BFA46D;backgrou
 QLabel#saveStateChip[state="clean"] {color:#BDDFDB;}
 QWidget#footerRow {border-top:1px solid rgba(101,177,203,90);background:transparent;}
 QToolTip {background:#0B314B;color:#EAF6FF;border:1px solid #7CB8CD;padding:5px;}
-QMessageBox {background:#0B2B43;}
-QMessageBox QPushButton {background:#145374;border:1px solid #7BAFC4;min-width:75px;padding:7px 14px;}
+QMessageBox,QDialog#editorUpdate {background:#0B2B43;}
+QMessageBox QPushButton,QDialog#editorUpdate QPushButton {
+  background:#145374;border:1px solid #7BAFC4;min-width:75px;padding:7px 14px;
+}
+QMessageBox QPushButton:focus,QDialog#editorUpdate QPushButton:focus {
+  background:#086995;border:2px solid #A6EAF7;padding:6px 13px;
+}
+QDialog#editorUpdate QProgressBar {background:#06263C;border:1px solid #6598B1;}
+QDialog#editorUpdate QProgressBar::chunk {background:#43BCDE;}
 '''
 HUD_STYLESHEET = HUD_STYLESHEET.replace('@UP@',resource_path('assets/hud_arrow_up.svg').as_posix()).replace('@DOWN@',resource_path('assets/hud_arrow_down.svg').as_posix())
 
@@ -98,7 +105,7 @@ QLabel#toastNotice {
   background:#113D54;border:1px solid #61B9CE;border-left:3px solid #74DCEB;
   color:#E7F8FF;border-radius:4px;padding:9px 13px;font-size:13px;
 }
-QDialog#changesDialog {
+QDialog#changesDialog,QDialog#reportDialog {
   background:qlineargradient(x1:0,y1:0,x2:1,y2:1,stop:0 #123E56,stop:1 #06273E);
   border:1px solid #7EB7CD;
 }

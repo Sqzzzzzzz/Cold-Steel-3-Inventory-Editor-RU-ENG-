@@ -70,6 +70,25 @@ class ReleaseLookupTests(unittest.TestCase):
                 self.assertIsNone(self.check())
                 self.data[status] = False
 
+    def test_bad_release_flags_do_not_masquerade_as_current_version(self):
+        for value in (None, 'false', 0):
+            with self.subTest(value=value), self.assertRaisesRegex(UpdateError, 'release information'):
+                self.data['draft'] = value
+                self.check()
+        del self.data['draft']
+        with self.assertRaisesRegex(UpdateError, 'release information'):
+            self.check()
+
+    def test_metadata_trickle_timeout_closes_response(self):
+        response = BytesIO(json.dumps(self.data).encode('utf-8'))
+        read_chunk = response.read1
+        with patch.object(response, 'read1', side_effect=lambda n: read_chunk(1)), \
+                patch('update_release._open', return_value=response), \
+                patch('update_release.monotonic', side_effect=[0, 1, 1000]):
+            with self.assertRaisesRegex(UpdateError, 'took too long'):
+                check_for_update('7.9.9')
+        self.assertTrue(response.closed)
+
     def test_new_release_requires_an_uploaded_named_asset(self):
         asset = self.data['assets'][0]
         for assets in ([], [asset, asset], [{**asset, 'state': 'starter'}]):

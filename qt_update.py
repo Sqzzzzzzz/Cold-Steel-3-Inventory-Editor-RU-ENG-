@@ -25,6 +25,8 @@ logger = logging.getLogger(__name__)
 class ReleaseDialog(QDialog):
     def __init__(self, window, release: Release):
         super().__init__(window)
+        self.setObjectName('editorUpdate')
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         t = window.msg
         self.setWindowTitle(t('Обновление редактора', 'Editor update'))
         self.resize(600, 410)
@@ -71,6 +73,10 @@ class UpdateController(QObject):
         self._poll = QTimer(self)
         self._poll.setInterval(100)
         self._poll.timeout.connect(self._receive)
+        self._offer_timer = QTimer(self)
+        self._offer_timer.setInterval(300)
+        self._offer_timer.setSingleShot(True)
+        self._offer_timer.timeout.connect(self._offer_when_ready)
 
     def schedule_check(self):
         QTimer.singleShot(1800, self.check_on_startup)
@@ -117,7 +123,11 @@ class UpdateController(QObject):
 
         self._busy = operation
         self.retranslate()
-        Thread(target=run, daemon=True).start()
+        try:
+            Thread(target=run, daemon=True).start()
+        except (RuntimeError, OSError) as error:
+            # Use the same recovery path as a failed network operation.
+            results.put((operation, None, error, show_errors))
         self._poll.start()
 
     def _receive(self):
@@ -157,12 +167,20 @@ class UpdateController(QObject):
                 self._staged = None
                 cleanup_update_files(result[0].parent)
         elif self._release is not None:
-            if QApplication.activeModalWidget() is None and self.window.isVisible():
-                self._offer()
+            self._offer_when_ready()
         elif show_errors:
             self.window.show_toast('Установлена последняя версия.', 'You are up to date.')
 
+    def _offer_when_ready(self):
+        if not self.window.isVisible() or self._release is None or self._busy:
+            return
+        if QApplication.activeModalWidget() is not None:
+            self._offer_timer.start()
+        else:
+            self._offer()
+
     def _offer(self):
+        self._offer_timer.stop()
         if self._dialog is not None:
             self._dialog.raise_()
             return
@@ -183,6 +201,10 @@ class UpdateController(QObject):
                                                'Downloading and verifying the update…'),
                                              t('Отменить загрузку', 'Cancel download'),
                                              0, 0, self.window)
+            self._progress.setObjectName('editorUpdate')
+            self._progress.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+            # QProgressDialog creates its children before the object name is available.
+            self._progress.setStyleSheet(self.window.styleSheet())
             self._progress.setWindowTitle(t('Обновление редактора', 'Editor update'))
             self._progress.setWindowModality(Qt.WindowModality.WindowModal)
             self._progress.canceled.connect(cancel.set)

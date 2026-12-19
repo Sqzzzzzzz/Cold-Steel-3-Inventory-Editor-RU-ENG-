@@ -5,7 +5,6 @@ from pathlib import Path
 from unittest.mock import patch
 import unittest
 os.environ.setdefault('QT_QPA_PLATFORM','offscreen')
-from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QApplication
 from qt_window import MainWindow, Backdrop, hud_icon
 from cs3_save import CS3Save

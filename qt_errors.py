@@ -2,6 +2,7 @@
 import re
 
 PAIRS={
+    'Could not verify the temporary file.':'Не удалось проверить временный файл.',
     'CSV export cannot overwrite the opened save.':'Экспорт CSV не может перезаписать открытое сохранение.',
     'Choose a .csv file for inventory export.':'Для экспорта инвентаря выберите файл .csv.',
     'Open a compatible save first':'Сначала откройте совместимое сохранение',

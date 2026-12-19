@@ -8,7 +8,6 @@ from pathlib import Path
 from types import SimpleNamespace
 import tempfile
 import unittest
-from unittest.mock import patch
 
 from cs3_save import TABLE_OFFSET, TABLE_END, CS3Save
 from qt_backend import EditorCore

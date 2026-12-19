@@ -10,7 +10,7 @@ import pytest
 from PySide6.QtCore import Qt
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import (
-    QApplication, QDialogButtonBox, QLabel, QMessageBox, QPlainTextEdit, QProgressDialog, QPushButton,
+    QApplication, QDialog, QDialogButtonBox, QLabel, QMessageBox, QPlainTextEdit, QProgressDialog, QPushButton,
 )
 
 import qt_update
@@ -77,6 +77,34 @@ def visible_offer(window):
 def offer_from_tools(window):
     QTest.mouseClick(window.updater.button, Qt.MouseButton.LeftButton)
     return wait_for(lambda: visible_offer(window))
+
+
+def assert_dialog_contrast(dialog):
+    def luminance(color):
+        rgb = color.getRgbF()[:3]
+        linear = [v / 12.92 if v <= .04045 else ((v + .055) / 1.055) ** 2.4 for v in rgb]
+        return sum(a * b for a, b in zip(linear, (.2126, .7152, .0722)))
+
+    def check_contrast(widget, background):
+        text = widget.palette().color(widget.foregroundRole())
+        low, high = sorted([luminance(text), luminance(background)])
+        assert (high + .05) / (low + .05) >= 4.5, (widget.text(), text.name(), background.name())
+
+    background = dialog.grab().toImage().pixelColor(4, 4)
+    for label in dialog.findChildren(QLabel):
+        check_contrast(label, background)
+    for button in dialog.findChildren(QPushButton):
+        check_contrast(button, button.grab().toImage().pixelColor(5, 5))
+
+
+def test_update_offer_and_progress_contrast(window, release, monkeypatch):
+    dialog = offer_from_tools(window)
+    assert_dialog_contrast(dialog)
+    monkeypatch.setattr(window.updater, '_start', Mock())
+    dialog.accept()
+    progress = window.findChild(QProgressDialog)
+    assert_dialog_contrast(progress)
+    progress.cancel()
 
 
 @pytest.mark.parametrize(('language', 'dismiss'), [('en', 'later'), ('ru', 'close')])
@@ -241,6 +269,43 @@ def test_manual_check_is_available_after_startup_network_error(window, release, 
     assert visible_offer(window) is None
     offer_from_tools(window)
     assert check.call_count == 2
+
+
+def test_startup_offer_waits_for_an_open_modal(window, release):
+    modal = QDialog(window)
+    modal.open()
+    try:
+        window.updater.check_on_startup()
+        wait_for(window.updater.button.isEnabled)
+        assert visible_offer(window) is None
+        assert QApplication.activeModalWidget() is modal
+    finally:
+        modal.reject()
+    dialog = wait_for(lambda: visible_offer(window))
+    dialog.reject()
+    QTest.qWait(400)
+    assert visible_offer(window) is None
+    qt_update.check_for_update.assert_called_once_with(VERSION)
+
+
+@pytest.mark.parametrize('operation', ['check', 'download'])
+def test_worker_start_failure_leaves_updater_usable(window, release, monkeypatch, operation):
+    warning = Mock()
+    monkeypatch.setattr(QMessageBox, 'warning', warning)
+    dialog = offer_from_tools(window) if operation == 'download' else None
+    worker = Mock()
+    worker.start.side_effect = RuntimeError('cannot start a worker')
+    with monkeypatch.context() as patch:
+        patch.setattr(qt_update, 'Thread', Mock(return_value=worker))
+        if dialog is None:
+            window.updater.check_manually()
+        else:
+            dialog.accept()
+        wait_for(lambda: warning.called)
+    assert window.updater.button.isEnabled()
+    assert window.updater.check_close()
+    assert not any(d.isVisible() for d in window.findChildren(QProgressDialog))
+    offer_from_tools(window).reject()
 
 
 def test_startup_check_and_tools_click_do_not_duplicate_requests(window, release, monkeypatch):

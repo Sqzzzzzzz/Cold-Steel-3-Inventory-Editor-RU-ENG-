@@ -17,6 +17,18 @@ from categories import classify_record, CATEGORY_TO_GROUP, CATEGORY_NAMES
 
 MAX_ID = 65535
 EMPTY_ID = 9999
+_MAX_CATALOG_BYTES = 16 * 1024 * 1024
+MAX_NAME_LENGTH = 4096
+
+
+def _read_catalog_bytes(path: Path) -> bytes:
+    if path.stat().st_size > _MAX_CATALOG_BYTES:
+        raise ValueError('Каталог слишком большой')
+    with path.open('rb') as stream:
+        data = stream.read(_MAX_CATALOG_BYTES + 1)
+    if len(data) > _MAX_CATALOG_BYTES:
+        raise ValueError('Каталог слишком большой')
+    return data
 
 
 def resource_path(filename: str) -> Path:
@@ -116,6 +128,8 @@ def parse_item_tbl(source: str | Path | bytes) -> dict[int, dict]:
             desc = strings[1].decode('utf-8').strip()
         except UnicodeDecodeError as exc:
             raise ValueError(f'Неверный UTF-8 для предмета ID {item_id}') from exc
+        if len(name) > MAX_NAME_LENGTH:
+            raise ValueError('Некорректная длина записи TBL')
         if not name or not all(c.isprintable() for c in name):
             continue
         if item_id in result and result[item_id]['name'] != name:
@@ -154,15 +168,35 @@ def parse_item_tbl(source: str | Path | bytes) -> dict[int, dict]:
     return result
 
 
-def parse_csv(source: str | Path) -> dict[int, dict]:
-    try:
-        content = Path(source).read_text(encoding='utf-8-sig')
-    except UnicodeDecodeError as exc:
-        raise ValueError('CSV должен быть в кодировке UTF-8') from exc
-    delimiter = ';' if content.count(';') > content.count(',') * 2 else ','
+def _parse_csv_rows(content: str) -> dict[int, dict]:
+    # Read the separator after ID. Descriptions can contain arbitrary commas,
+    # semicolons and line breaks inside a quoted field.
+    separator = re.search(r'^[ \t]*"?(?:id|[0-9]+)"?[ \t]*([;,])', content, re.I | re.M)
+    delimiter = separator[1] if separator else ','
+    labels = {v.casefold(): k for k, v in CATEGORY_NAMES.items()}
+    # Category labels used in the legacy English catalog export.
+    # The catalog reader must also work without importing Tk or Qt.
+    labels.update({
+        'standard quartz': 'quartz_normal', 'master quartz': 'quartz_master',
+        'weapons': 'weapon', 'footwear': 'shoes', 'accessories': 'accessory',
+        'healing and combat': 'consumable', 'prepared dishes': 'food',
+        'ingredients': 'ingredient', 'recipes': 'recipe', 'books and magazines': 'book',
+        'outfits': 'costume', 'cosmetic accessories': 'face', 'hairstyles': 'hair',
+        'decorations and colors': 'decoration', 'rods and tackle': 'fishing_gear',
+        'quest and key items': 'quest', 'materials and sepith': 'material',
+        'cards and minigames': 'card', 'ex orbs and upgrades': 'orbment',
+    })
     output = {}
-    for row in csv.reader(io.StringIO(content), delimiter=delimiter):
+    description_column = None
+    for row in csv.reader(io.StringIO(content, newline=''), delimiter=delimiter, strict=True):
         if len(row) < 2:
+            continue
+        if not output and row[0].strip().casefold() == 'id':
+            header = [value.strip().casefold() for value in row]
+            if 'description' in header:
+                description_column = header.index('description')
+            elif header[2:] in (['qty'], ['quantity']):
+                description_column = -1
             continue
         try:
             item_id = int(row[0].strip())
@@ -173,20 +207,32 @@ def parse_csv(source: str | Path) -> dict[int, dict]:
         name = row[1].strip()
         if name:
             category = row[2].strip().casefold() if len(row) >= 4 else ''
-            localized_category = {v.casefold(): k for k, v in CATEGORY_NAMES.items()}.get(category)
-            category = localized_category or category
+            if len(name) > MAX_NAME_LENGTH:
+                raise ValueError(f'Слишком длинное название в CSV для ID {item_id}')
+            category = labels.get(category, category)
             has_category = category in ('кварц', 'предмет', 'quartz', 'item') or category in CATEGORY_TO_GROUP
-            desc_index = 3 if has_category else 2
+            desc_index = description_column if description_column is not None else (3 if has_category else 2)
             entry = {'id': item_id, 'name': name,
-                     'description': row[desc_index].strip() if len(row) > desc_index else ''}
+                     'description': row[desc_index].strip() if 0 <= desc_index < len(row) else ''}
             if has_category:
                 entry['kind'] = 'quartz' if category in ('кварц','quartz') or category == 'quartz_normal' else 'item'
                 if category in CATEGORY_TO_GROUP:
                     entry['category'] = category
+            if item_id in output and output[item_id] != entry:
+                raise ValueError(f'Противоречивые записи CSV для ID {item_id}')
             output[item_id] = entry
     if not output:
         raise ValueError('Не найдены строки CSV вида ID,Название[,Описание]')
     return output
+
+
+def parse_csv(source: str | Path) -> dict[int, dict]:
+    try:
+        return _parse_csv_rows(_read_catalog_bytes(Path(source)).decode('utf-8-sig'))
+    except UnicodeDecodeError as exc:
+        raise ValueError('CSV должен быть в кодировке UTF-8') from exc
+    except csv.Error as exc:
+        raise ValueError('Неверный формат CSV') from exc
 
 
 def load_external_catalog(path: str | Path) -> dict[int, dict]:
@@ -199,10 +245,10 @@ def load_external_catalog(path: str | Path) -> dict[int, dict]:
 
 
 def load_catalog_json(path: str | Path) -> dict[int, dict]:
-    path=Path(path)
-    if path.stat().st_size > 16*1024*1024:
-        raise ValueError('Каталог слишком большой')
-    raw = json.loads(path.read_text(encoding='utf-8-sig'))
+    try:
+        raw = json.loads(_read_catalog_bytes(Path(path)).decode('utf-8-sig'))
+    except RecursionError as exc:
+        raise ValueError('Неверный формат JSON-каталога') from exc
     rows = raw.get('items') if isinstance(raw, dict) else raw
     result = {}
     if not isinstance(rows, list):
@@ -214,10 +260,16 @@ def load_catalog_json(path: str | Path) -> dict[int, dict]:
         if type(item_id) is not int or not 0 <= item_id <= MAX_ID or item_id == EMPTY_ID:
             raise ValueError('Некорректный ID в JSON-каталоге')
         name = row.get('name')
-        if not isinstance(name, str) or not name.strip() or len(name)>4096:
+        if not isinstance(name, str) or not name.strip() or len(name)>MAX_NAME_LENGTH:
             raise ValueError('Пустое название в JSON-каталоге')
         if not isinstance(row.get('description',''),str):
             raise ValueError('Неверное описание в JSON-каталоге')
+        for field in ('_locale', '_source', 'kind', 'element', 'rarity'):
+            if field in row and not isinstance(row[field], str):
+                raise ValueError('Неверная запись JSON-каталога')
+        for field in ('character', 'type_code'):
+            if field in row and (type(row[field]) is not int or not 0 <= row[field] <= MAX_ID):
+                raise ValueError('Неверная запись JSON-каталога')
         if ('generated_description' in row and
                 (not isinstance(row['generated_description'],str) or len(row['generated_description'])>16384
                  or row.get('generated_description_locale') not in ('en','ru','fr'))):
@@ -245,11 +297,15 @@ def save_catalog_json(path: str | Path, catalog: dict[int, dict]) -> None:
     target = Path(path)
     target.parent.mkdir(parents=True, exist_ok=True)
     serialized = json.dumps({'items': [catalog[k] for k in sorted(catalog)]},
-                            ensure_ascii=False, indent=1)
+                            ensure_ascii=False, indent=1).encode('utf-8')
+    # Merging valid imports can exceed the reader's limit. Preserve the old
+    # cache instead of replacing it with one that cannot be opened on restart.
+    if len(serialized) > _MAX_CATALOG_BYTES:
+        raise OSError('Каталог слишком большой')
     import tempfile
     fd, tmp = tempfile.mkstemp(prefix='catalog_', suffix='.tmp', dir=target.parent)
     try:
-        with os.fdopen(fd, 'w', encoding='utf-8') as stream:
+        with os.fdopen(fd, 'wb') as stream:
             stream.write(serialized)
         os.replace(tmp, target)
     finally:

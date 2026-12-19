@@ -12,6 +12,7 @@ from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
+from http.client import HTTPException
 import json
 import io
 import re
@@ -19,7 +20,7 @@ import os
 from pathlib import Path
 import tempfile
 from urllib.parse import urlencode, urlparse, urlunparse, parse_qsl
-from urllib.request import Request, urlopen
+from urllib.request import HTTPRedirectHandler, Request, build_opener
 import zlib
 
 from categories import category_of
@@ -401,8 +402,17 @@ def validate_png(data: bytes) -> bool:
     return False
 
 
+class _IconRedirect(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if not _authorized_icon_url(newurl):
+            raise ValueError('Недоверенный адрес изображения')
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
 def _read_url(url: str, max_bytes: int = MAX_DOWNLOAD_BYTES, opener=None) -> bytes:
-    opener = opener or urlopen
+    if not _authorized_icon_url(url):
+        raise ValueError('Недоверенный адрес изображения')
+    opener = opener or build_opener(_IconRedirect()).open
     request = Request(url, headers={'User-Agent':'CS3InventoryEditor/5.5 (personal local icon caching; info: Kiseki Wiki)', 'Accept':'image/png,application/json;q=0.9,*/*;q=0.2'})
     with opener(request, timeout=15) as response:
         payload = response.read(max_bytes+1)
@@ -413,9 +423,12 @@ def _read_url(url: str, max_bytes: int = MAX_DOWNLOAD_BYTES, opener=None) -> byt
 
 def _authorized_icon_url(url: str) -> bool:
     """MediaWiki API supplies download URLs; never follow arbitrary domains."""
-    info=urlparse(url)
-    host=(info.hostname or '').lower()
-    return info.scheme == 'https' and (host=='static.wikia.nocookie.net' or host.endswith('.wikia.nocookie.net') or host=='kiseki.fandom.com')
+    try:
+        info = urlparse(url)
+    except ValueError:
+        return False
+    return info.scheme == 'https' and bool(re.fullmatch(
+        r'kiseki\.fandom\.com|(?:[a-z0-9-]+\.)+wikia\.nocookie\.net', info.netloc.lower()))
 
 
 
@@ -456,19 +469,9 @@ def _ensure_png(data: bytes) -> bytes:
 
     The original master quartz illustrations may be far larger than UI icons.
     Earlier releases incorrectly classified valid, large PNGs as unsupported.
-    Pillow is used only for conversion/resizing; verified small PNGs work alone.
+    Pillow verifies pixel data even when the PNG already fits the target size.
     """
-    if validate_png(data):
-        # A verified source PNG larger than the display icon is also resized,
-        # avoiding 30 full-resolution PhotoImages on every UI refresh.
-        width=int.from_bytes(data[16:20],'big')
-        height=int.from_bytes(data[20:24],'big')
-        if max(width,height) <= TARGET_ICON_DIMENSION:
-            return data
-        try:
-            from PIL import Image
-        except ImportError:
-            return data  # still valid for Tk; optional optimization
+    valid_png = validate_png(data)
     description = _describe_response(data)
     if description.startswith('HTML'):
         raise ValueError(f'Вместо изображения пришёл {description}')
@@ -476,8 +479,10 @@ def _ensure_png(data: bytes) -> bytes:
             or data.startswith(b'\xff\xd8\xff') or data.startswith((b'GIF89a',b'GIF87a'))):
         raise ValueError(f'Ответ сервера не является изображением: {description}')
     try:
-        from PIL import Image, UnidentifiedImageError
+        from PIL import Image
     except ImportError as exc:
+        if valid_png:
+            return data  # Tk-only installation without optional image conversion
         raise ValueError(f'{description}: для больших изображений и WebP необходим Pillow. '
                          'Установите: py -3 -m pip install Pillow') from exc
     try:
@@ -487,6 +492,8 @@ def _ensure_png(data: bytes) -> bytes:
                     and w*h <= MAX_INPUT_PIXELS):
                 raise ValueError(f'Необычный размер изображения: {w}×{h}')
             img.load()  # do not cache truncated/corrupt images
+            if valid_png and max(w,h) <= TARGET_ICON_DIMENSION:
+                return data
             rgba=img.convert('RGBA')
             rgba.thumbnail((TARGET_ICON_DIMENSION,TARGET_ICON_DIMENSION),Image.Resampling.LANCZOS)
             out=io.BytesIO()
@@ -495,7 +502,7 @@ def _ensure_png(data: bytes) -> bytes:
             if validate_png(normalized):
                 return normalized
             raise ValueError('Преобразование привело к недопустимому PNG')
-    except (OSError,UnidentifiedImageError) as exc:
+    except (OSError, Image.DecompressionBombError) as exc:
         raise ValueError(f'Не удалось прочитать {description}: {exc}') from exc
 
 
@@ -526,14 +533,21 @@ def _lookup_images(files: dict[str,str], opener=None) -> dict[str,list[str]]:
                          'titles':titles,'format':'json','formatversion':2})
         raw=_read_url(API_URL+'?'+query, 250_000, opener=opener)
         response=json.loads(raw.decode('utf-8'))
+        if not isinstance(response, dict):
+            raise ValueError('Некорректный ответ MediaWiki API')
         if response.get('error'):
             raise ValueError(f"Ошибка MediaWiki API: {response['error']}")
-        pages=response.get('query',{}).get('pages',[])
+        result = response.get('query')
+        if not isinstance(result, dict) or not isinstance(result.get('pages'), list):
+            raise ValueError('Некорректный ответ MediaWiki API')
+        pages = result['pages']
         for page in pages:
+            if not isinstance(page, dict):
+                continue
             normalized=str(page.get('title','')).removeprefix(FILE_PREFIX).replace('_',' ')
             filename=wanted.get(normalized.casefold())
             infos=page.get('imageinfo',[])
-            if not infos or not filename:
+            if not isinstance(infos, list) or not infos or not isinstance(infos[0], dict) or not filename:
                 continue
             info=infos[0]
             candidates=[]
@@ -573,7 +587,7 @@ def download_original_icons(folder: Path | None=None, opener=None, progress=None
     if to_find:
         try:
             urls=_lookup_images(to_find,opener=opener)
-        except (OSError, ValueError, KeyError, TypeError, UnicodeError) as exc:
+        except (OSError, ValueError, HTTPException, RecursionError) as exc:
             return 0, [f'Не удалось получить список иконок: {exc}']
         def download_one(filename):
             candidates=urls.get(filename,[])
@@ -586,7 +600,7 @@ def download_original_icons(folder: Path | None=None, opener=None, progress=None
                     png=_ensure_png(data)
                     _atomic_write(folder/_safe_filename(filename),png)
                     return filename, None
-                except (OSError,ValueError) as exc:
+                except (OSError, ValueError, HTTPException) as exc:
                     failures.append(str(exc))
             return filename, ' ; '.join(dict.fromkeys(failures))
 
@@ -655,7 +669,13 @@ def import_original_icons(source_dir: Path, dest_dir: Path|None=None) -> tuple[i
         if not is_id and file.name not in allowed:
             continue
         try:
-            png=_ensure_png(file.read_bytes())
+            if file.stat().st_size > MAX_DOWNLOAD_BYTES:
+                raise ValueError('Слишком большой файл изображения')
+            with file.open('rb') as stream:
+                data = stream.read(MAX_DOWNLOAD_BYTES + 1)
+            if len(data) > MAX_DOWNLOAD_BYTES:
+                raise ValueError('Слишком большой файл изображения')
+            png = _ensure_png(data)
         except (OSError,ValueError):
             skipped.append(file.name)
             continue

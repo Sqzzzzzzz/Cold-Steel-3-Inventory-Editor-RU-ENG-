@@ -24,7 +24,11 @@ def save_directories(last_directory: str | Path | None = None,
     home = Path(home) if home is not None else Path(os.environ.get('USERPROFILE') or Path.home())
     choices = [home / 'Saved Games' / 'FALCOM' / 'ed8_psv3']
     if last_directory:
-        choices.append(Path(last_directory).expanduser())
+        try:
+            choices.append(Path(last_directory).expanduser())
+        except (RuntimeError, ValueError):
+            # A stale home-directory alias must not disable normal discovery.
+            pass
     if os.environ.get('SAVEDGAMES'):
         choices.append(Path(os.environ['SAVEDGAMES']) / 'FALCOM' / 'ed8_psv3')
     # Desktop users may have a redirected Saved Games path configured in registry.
@@ -37,7 +41,14 @@ def save_directories(last_directory: str | Path | None = None,
                 choices.append(Path(os.path.expandvars(value)) / 'FALCOM' / 'ed8_psv3')
     except (ImportError, OSError):
         pass
-    return list(dict.fromkeys(p for p in choices if p.is_dir()))
+    directories = []
+    for path in dict.fromkeys(choices):
+        try:
+            if path.is_dir():
+                directories.append(path)
+        except (OSError, ValueError):
+            continue
+    return directories
 
 
 def newest_compatible_save(directories: Iterable[Path]) -> tuple[SaveMatch | None, list[str]]:

@@ -8,7 +8,6 @@ Usage: python tools/extract_tk_icon.py icons/app_icon.ico
 """
 from __future__ import annotations
 
-import os
 from pathlib import Path
 import struct
 import sys

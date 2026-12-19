@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from beta_config import seed_beta_profile,user_root,beta_dir,BETA_FOLDER,STABLE_FOLDER
+from beta_config import seed_beta_profile,BETA_FOLDER,STABLE_FOLDER
 from catalog_core import user_catalog_path
 from game_scan import config_dir,load_settings,save_settings
 from game_icons import icon_cache_dir

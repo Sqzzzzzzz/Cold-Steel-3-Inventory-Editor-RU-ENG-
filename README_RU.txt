@@ -1,4 +1,4 @@
-CS3 Inventory Editor v7.10.0
+CS3 Inventory Editor v7.10.1
 
 Готовая версия: распакуйте Windows ZIP и запустите CS3_Inventory_Editor.exe.
 Для запуска из исходников установите 64-разрядный Python 3.12 и запустите

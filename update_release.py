@@ -31,6 +31,7 @@ _MAX_NOTES = 32_000
 _MAX_PACKAGE = 256 * 1024 * 1024
 _CHUNK_SIZE = 256 * 1024
 _REQUEST_TIMEOUT = 10
+_METADATA_TIMEOUT = 30
 _DOWNLOAD_TIMEOUT = 300
 
 
@@ -89,7 +90,9 @@ def _archive_name(version: str) -> str:
 
 
 def _release_from_metadata(data: dict, current_version: str) -> Release | None:
-    if data.get('draft') is not False or data.get('prerelease') is not False:
+    if not all(isinstance(data.get(key), bool) for key in ('draft', 'prerelease')):
+        raise UpdateError('GitHub returned invalid release information.')
+    if data['draft'] or data['prerelease']:
         return None
     tag = data.get('tag_name')
     match = _VERSION.fullmatch(tag) if isinstance(tag, str) else None
@@ -125,9 +128,18 @@ def check_for_update(current_version: str) -> Release | None:
     version = _VERSION.fullmatch(current_version)
     if version is None:
         raise UpdateError('The installed editor version is invalid.')
+    deadline = monotonic() + _METADATA_TIMEOUT
+    raw = bytearray()
     try:
         with _open(_LATEST_URL, frozenset(('api.github.com',)), metadata=True) as response:
-            raw = response.read(_MAX_METADATA + 1)
+            # A socket timeout alone does not bound a slow but continuous transfer.
+            while len(raw) <= _MAX_METADATA:
+                if monotonic() >= deadline:
+                    raise UpdateError('Reading the GitHub release information took too long.')
+                chunk = response.read1(min(_CHUNK_SIZE, _MAX_METADATA + 1 - len(raw)))
+                if not chunk:
+                    break
+                raw.extend(chunk)
     except HTTPError as exc:
         exc.close()
         if exc.code == 404:

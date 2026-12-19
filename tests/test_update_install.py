@@ -84,6 +84,7 @@ def test_applies_update_once_and_preserves_a_newer_target(update_files, monkeypa
     monkeypatch.setattr(updater, '_spawn', spawn)
     args = [str(target), '123', digest, 'en']
     assert updater.apply_update_from_cli(args) == 0
+    assert (helper.parent / 'completed').is_file()
     assert updater.apply_update_from_cli(args) == 1
     assert waited == [123, 123]
     assert launches == [(target, ['--cleanup-update', str(helper.parent)], target.parent)]
@@ -192,6 +193,47 @@ def test_retry_preserves_an_executable_replaced_while_waiting(update_files, monk
     assert not list(target.parent.glob('.cs3-update-*.tmp'))
 
 
+def test_retry_rechecks_the_replacement_while_waiting(update_files, monkeypatch):
+    target, helper, staged, digest = update_files
+    replace = updater.os.replace
+
+    def wait_for_unlock(source, destination):
+        if source.read_bytes() == b'MZ replacement':
+            source.write_bytes(b'MZ changed during retry')
+            sharing_error = PermissionError('bootloader has not released the image')
+            sharing_error.winerror = 32
+            raise sharing_error
+        replace(source, destination)
+
+    monkeypatch.setattr(updater.os, 'replace', wait_for_unlock)
+    monkeypatch.setattr(updater.time, 'sleep', lambda seconds: None)
+    monkeypatch.setattr(updater, '_spawn', lambda *args: pytest.fail('must not launch changed content'))
+    with pytest.raises(ValueError, match='staged update changed'):
+        updater._replace_and_restart(target, helper, staged, digest)
+    assert target.read_bytes() == b'MZ original'
+    assert not list(target.parent.glob('.cs3-update-*.tmp'))
+
+
+@pytest.mark.parametrize('missing', [False, True])
+def test_rollback_reconstructs_a_damaged_or_missing_backup(update_files, monkeypatch, missing):
+    target, helper, staged, digest = update_files
+
+    def startup_failure(*args):
+        [backup] = target.parent.glob('.cs3-update-*.tmp')
+        if missing:
+            backup.unlink()
+        else:
+            backup.write_bytes(b'MZ damaged backup')
+        raise OSError('process creation failed')
+
+    monkeypatch.setattr(updater, '_spawn', startup_failure)
+    with pytest.raises(OSError, match='previous executable was restored'):
+        updater._replace_and_restart(target, helper, staged, digest)
+    assert target.read_bytes() == b'MZ original'
+    assert helper.read_bytes() == b'MZ original'
+    assert not list(target.parent.glob('.cs3-update-*.tmp'))
+
+
 def test_rollback_preserves_an_executable_replaced_during_startup(update_files, monkeypatch):
     target, helper, staged, digest = update_files
 
@@ -247,8 +289,13 @@ def test_failed_cleanup_only_removes_marked_staging_directories(update_files):
     failed_folder = staged.parent
     (failed_folder / 'failed').touch()
     active_folder = updater.create_update_directory()
+    (active_folder / 'ready').touch()
     active_executable = active_folder / updater.STAGED_EXECUTABLE_NAME
     active_executable.write_bytes(b'active')
+    completed_folder = updater.create_update_directory()
+    (completed_folder / 'completed').touch()
+    (completed_folder / updater.STAGED_EXECUTABLE_NAME).write_bytes(b'completed')
+    (completed_folder / 'update-helper.exe').write_bytes(b'old')
     unrelated = target.parent / f'{updater.UPDATE_DIRECTORY_PREFIX}other'
     unrelated.mkdir()
     (unrelated / 'failed').touch()
@@ -256,5 +303,20 @@ def test_failed_cleanup_only_removes_marked_staging_directories(update_files):
     updater._clean_failed_updates()
 
     assert not failed_folder.exists()
+    assert not completed_folder.exists()
     assert active_executable.read_bytes() == b'active'
     assert unrelated.is_dir()
+
+
+def test_cleanup_worker_start_failure_does_not_prevent_launch(update_files, monkeypatch, caplog):
+    _, helper, staged, _ = update_files
+
+    def deny_start(self):
+        raise RuntimeError('cannot start cleanup worker')
+
+    monkeypatch.setattr(updater.Thread, 'start', deny_start)
+    updater.cleanup_failed_updates()
+    updater.mark_update_ready(helper.parent)
+    assert (helper.parent / 'ready').is_file()
+    assert staged.is_file()
+    assert 'cannot start cleanup worker' in caplog.text

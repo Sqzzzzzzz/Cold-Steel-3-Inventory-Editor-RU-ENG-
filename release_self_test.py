@@ -14,6 +14,7 @@ from catalog_core import resource_path
 from cs3_save import CS3Save, TABLE_OFFSET, TABLE_END
 from preview_demo import demo_catalog, synthetic_demo_save
 from qt_backend import EditorCore
+from save_io import atomic_write
 
 
 def check_font_glyphs(window):
@@ -141,5 +142,5 @@ def run(app, report_path=None):
         if report_path:
             target = Path(report_path)
             target.parent.mkdir(parents=True,exist_ok=True)
-            target.write_text(json.dumps(result,ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
+            atomic_write(target,(json.dumps(result,ensure_ascii=False,indent=2)+'\n').encode('utf-8'))
     return 0 if result.get('status') == 'passed' else 2

@@ -18,7 +18,7 @@ from catalog_core import parse_item_tbl,load_catalog_json
 from catalog_visibility import is_visible_item,NON_INVENTORY_ITEM_IDS
 from catalog_locale import catalog_locale
 from cs3_save import CS3Save,TABLE_OFFSET,TABLE_END
-from game_icons import MASTER_QUARTZ_NAMES,quartz_rarity,icon_key
+from game_icons import MASTER_QUARTZ_NAMES,icon_key
 from original_item_icons import original_icon_for_item
 from qt_backend import EditorCore
 

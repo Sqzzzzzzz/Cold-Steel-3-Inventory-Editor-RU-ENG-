@@ -20,3 +20,34 @@ def catalog_locale(catalog):
 
 def english_catalog(catalog):
     return bool(catalog) and catalog_locale(catalog)=='en'
+
+
+def clean_english_cache(catalog):
+    """Keep neutral DLC names but isolate old translations from English text."""
+    return {
+        iid: row for iid, row in catalog.items()
+        if row.get('_locale') not in ('ru', 'fr')
+        and catalog_locale({iid: row}) not in ('ru', 'fr')
+    }
+
+
+def merge_scanned_records(base, records):
+    """Keep absent packs and separate original EN text from localized records."""
+    base_locale = catalog_locale(base)
+    detected_locale = catalog_locale(records)
+    merged = dict(base)
+    english_updates = {}
+    for item_id, record in records.items():
+        prior = base.get(item_id, {})
+        current = dict(record)
+        current.setdefault('_locale', detected_locale)
+        if current['_locale'] == 'en':
+            english_updates[item_id] = record
+        if current['_locale'] != 'ru':
+            # Short DLC titles often have too little text to identify the language.
+            old_name = prior.get('name', '')
+            # A neutral name (e.g. EP 1) can still have an explicit RU translation.
+            if old_name and ((prior.get('_locale') or base_locale) == 'ru' or CYRILLIC.search(old_name)):
+                current.update(name=old_name, description=prior.get('description', ''), _locale='ru')
+        merged[item_id] = {**prior, **current}
+    return merged, english_updates

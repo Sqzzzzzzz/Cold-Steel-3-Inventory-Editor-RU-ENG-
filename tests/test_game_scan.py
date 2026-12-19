@@ -92,6 +92,12 @@ class ScanTests(unittest.TestCase):
         self.assertEqual(len(result.errors), 1)
         self.assertEqual(result.items[98]['name'], 'Рабочий')
 
+    def test_scan_resolves_installation_alias_for_base_and_dlc(self):
+        extra = self.add_dlc('0001', 98, 'DLC')
+        result = scan_game_tables(self.game / 'data' / '..')
+        self.assertEqual(result.root, self.game.resolve())
+        self.assertEqual(result.files, [self.base.resolve(), extra.resolve()])
+
     def test_only_one_localized_table_per_folder(self):
         p = self.base.parent / 't_item.tbl'
         p.write_bytes(make_tbl(333, 'Непредпочтительный язык'))
@@ -99,7 +105,8 @@ class ScanTests(unittest.TestCase):
         self.assertEqual(b, [self.base])
         self.assertEqual(d, [])
         result = scan_game_tables(self.game)
-        self.assertEqual(result.files, [self.base])
+        # Windows runners may use an 8.3 alias for TEMP. The scanner resolves it.
+        self.assertEqual(result.files, [self.base.resolve()])
         self.assertNotIn(333, result.items)
 
     def test_bad_preferred_tables_fall_back_within_each_content_folder(self):
@@ -118,7 +125,7 @@ class ScanTests(unittest.TestCase):
         next_pack = self.add_dlc('0002', 99, 'Следующий DLC')
 
         result = scan_game_tables(self.game)
-        self.assertEqual(result.files, [fallback_base, fallback_dlc, next_pack])
+        self.assertEqual(result.files, [fallback_base.resolve(), fallback_dlc.resolve(), next_pack.resolve()])
         self.assertEqual(set(result.items), {5, 98, 99})
         self.assertEqual(result.base_count, 1)
         self.assertEqual(result.added_by_dlc, 2)

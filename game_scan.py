@@ -29,6 +29,14 @@ def config_dir() -> Path:
     return (Path(appdata) if appdata else Path.home() / '.config') / 'CS3InventoryEditor_BETA'
 
 
+def _saved_path(value: object) -> str:
+    # json.loads accepts escaped NUL and lone surrogates, but these paths
+    # cannot be passed to Windows or persisted as UTF-8.
+    if not isinstance(value, str) or re.search(r'[\x00\ud800-\udfff]', value):
+        return ''
+    return value
+
+
 def load_settings(path: Path | None = None) -> dict:
     target = path or config_dir() / 'settings.json'
     try:
@@ -36,14 +44,14 @@ def load_settings(path: Path | None = None) -> dict:
         if isinstance(data, dict):
             return {
                 'theme': 'game',
-                'game_root': data.get('game_root') if isinstance(data.get('game_root'), str) else '',
-                'save_directory': data.get('save_directory') if isinstance(data.get('save_directory'), str) else '',
+                'game_root': _saved_path(data.get('game_root')),
+                'save_directory': _saved_path(data.get('save_directory')),
                 'auto_latest': data.get('auto_latest') is not False,
                 'language': data.get('language') if data.get('language') in ('ru','en') else 'ru',
                 'favorites': _item_ids(data.get('favorites',[])),
                 'recents': _item_ids(data.get('recents',[]))[:24],
             }
-    except (OSError, ValueError):
+    except (OSError, ValueError, RecursionError):
         pass
     return {'theme': 'game', 'game_root': '', 'save_directory': '', 'auto_latest': True, 'language': 'ru',
             'favorites': [], 'recents': []}
@@ -51,11 +59,12 @@ def load_settings(path: Path | None = None) -> dict:
 
 def _item_ids(values):
     if not isinstance(values,list):return []
-    clean=[]
+    clean = {}
     for value in values:
         if type(value) is str and re.fullmatch(r'[0-9]{1,5}',value):value=int(value)
-        if type(value) is int and 0<=value<=65535 and value!=9999 and value not in clean:clean.append(value)
-    return clean
+        if type(value) is int and 0 <= value <= 65535 and value != 9999:
+            clean[value] = None
+    return list(clean)
 
 
 def save_settings(settings: dict, path: Path | None = None) -> None:
@@ -66,8 +75,8 @@ def save_settings(settings: dict, path: Path | None = None) -> None:
         with os.fdopen(fd, 'w', encoding='utf-8') as fh:
             json.dump({
                 'theme': 'game',
-                'game_root': settings.get('game_root', ''),
-                'save_directory': settings.get('save_directory', ''),
+                'game_root': _saved_path(settings.get('game_root')),
+                'save_directory': _saved_path(settings.get('save_directory')),
                 'auto_latest': settings.get('auto_latest', True),
                 'language': settings.get('language', 'ru'),
                 'favorites': settings.get('favorites',[]),
@@ -125,6 +134,11 @@ def possible_steam_roots() -> list[Path]:
 
 def is_game_root(root: str | Path) -> bool:
     path = Path(root)
+    # CS IV uses the same table paths. A stale selection must not prevent
+    # discovery of a valid CS III installation in another Steam library.
+    if ((path / 'Sen4Launcher.exe').is_file()
+            and (path / 'bin' / 'Win64' / 'ed8_4_PC.exe').is_file()):
+        return False
     base = path / 'data' / 'text'
     if any((base / locale / fname).is_file()
            for locale in ('dat_en', 'dat')
@@ -145,9 +159,13 @@ def find_game_install(configured: str | Path | None = None,
                       steam_roots: Iterable[Path] | None = None) -> Path | None:
     """Check saved selection, Steam manifests/libraries and conventional folders."""
     if configured:
-        candidate = Path(configured).expanduser()
-        if is_game_root(candidate):
-            return candidate.resolve()
+        try:
+            candidate = Path(configured).expanduser()
+            if is_game_root(candidate):
+                return candidate.resolve()
+        except (OSError, RuntimeError, ValueError):
+            # A stale or malformed preference must not block Steam discovery.
+            pass
     tried: set[Path] = set()
     for steam in steam_roots if steam_roots is not None else possible_steam_roots():
         for lib in steam_library_paths(Path(steam)):

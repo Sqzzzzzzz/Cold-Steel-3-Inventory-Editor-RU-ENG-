@@ -72,7 +72,7 @@ class RefinedHUDTests(unittest.TestCase):
     def test_sidebar_save_metadata_and_language(self):
         file=self._open_synthetic()
         self.assertEqual(self.app.sidebar_file_var.get(),file.name)
-        self.assertIn(str(file.parent),self.app.sidebar_path_var.get())
+        self.assertEqual(self.app.sidebar_path_var.get(), str(file.resolve().parent))
         self.app.language_var.set('English')
         self.app.change_language()
         self.assertEqual(tr('Файл загружен'),'File loaded')

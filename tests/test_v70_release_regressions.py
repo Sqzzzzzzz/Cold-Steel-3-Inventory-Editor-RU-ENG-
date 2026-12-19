@@ -1,13 +1,10 @@
 """Synthetic, game-independent safety/performance/localization regression tests."""
 from __future__ import annotations
-import os
-import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
 from cs3_save import CS3Save, SAVE_SIZE, TABLE_OFFSET, TABLE_END, RECORD_SIZE, RECORD_COUNT, EMPTY_ID
-from i18n import EN, set_language, tr
-from game_icons import EXACT_ITEM_ICON_FILES, GAME_ICON_FILES, icon_key, ALL_ORIGINAL_FILES
+from i18n import set_language, tr
+from game_icons import EXACT_ITEM_ICON_FILES, icon_key, ALL_ORIGINAL_FILES
 from catalog_core import load_catalog_json
 
 ROOT = Path(__file__).resolve().parents[1]

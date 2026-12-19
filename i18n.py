@@ -153,6 +153,8 @@ EN = {
     'Файл был изменён вне редактора. Откройте его повторно.':
        'The save has changed externally. Please reopen it.',
     'Проверка записанного сохранения не пройдена':'Saved data verification failed',
+    'Для сохранения выберите файл с расширением .dat.':'Choose a .dat file for the save.',
+    'Выберите оригинальную английскую таблицу предметов.':'Choose an original English item table.',
     'Сохранить отдельную копию':'Save a separate copy','Файл сохранения':'Save file',
     'Копия записана':'Copy saved','Сохранено:':'Saved:',
     'Оригинал не изменён. Для загрузки в игре скопируйте файл под именем свободного слота saveXXX.dat.':
@@ -206,6 +208,7 @@ EN.update({
     'Записей без проверенного русского перевода: ': 'Entries without a verified Russian translation: ',
     'Отчёт сохранён: ': 'Report saved: ',
     'Не удалось создать отчёт': 'Could not create report',
+    'Слишком длинное название в CSV для ID ': 'CSV item name too long for ID ',
     'Нужны столбцы ID, Russian name, Russian description.':
         'The CSV must contain ID, Russian name and Russian description columns.',
     ': русский перевод названия отсутствует.': ': the Russian name is missing.',
@@ -251,7 +254,6 @@ EN.update({
     'Некорректная длина записи TBL': 'Invalid TBL record length',
     'Некорректный ID в JSON-каталоге': 'Invalid item ID in JSON catalog',
     'Повреждена строка заголовка таблицы TBL': 'Corrupt TBL header string',
-    'Повреждена таблица типов': 'Corrupt TBL group table',
     'Поддерживаются только .tbl и .csv': 'Only .tbl and .csv files are supported',
     'Пустое название в JSON-каталоге': 'Empty item name in JSON catalog',
     'Слишком короткая таблица TBL': 'TBL file is too short',

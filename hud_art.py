@@ -2,7 +2,7 @@
 All effects are pre-rendered with Pillow and cached; no animations or redraws
 of the Treeview on mouse motion. No original game imagery is redistributed.
 """
-from PIL import Image, ImageDraw, ImageFilter
+from PIL import Image, ImageDraw
 
 
 def strip(base: Image.Image, width: int, height: int, y: int, *, darkness: int=115, bottom=True):

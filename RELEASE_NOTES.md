@@ -1,21 +1,23 @@
-# CS3 Inventory Editor v7.10.0
+# CS3 Inventory Editor v7.10.1
 
 ## Русский
 
-- Добавлено автообновление Windows EXE. Редактор показывает версию и заметки к выпуску и устанавливает обновление после подтверждения.
-- Каталог и инвентарь теперь сохраняют сортировку независимо друг от друга.
-- Сканер пробует резервную таблицу предметов, если основная таблица игры или DLC повреждена.
-- Исправлено положение правой панели старого Tk-интерфейса при возврате из «Инструментов».
-- Windows BAT-файлы выбирают совместимую версию Python для запуска и сборки.
+- Ускорены поиск, переключение вкладок и обновление больших списков предметов.
+- Исправлен выбор предметов после смены сохранения и фильтрации. Введённое количество сохраняется при переходе между вкладками.
+- Усилена защита сохранений при экспорте CSV, создании копии и перезаписи. Редактор повторно проверяет, не изменился ли исходный файл.
+- Исправлена потеря переводов предметов и DLC после повторного сканирования или перезапуска.
+- На небольших экранах стало проще добраться до кнопок и прочитать длинные названия и отчёты.
+- Исправлен контраст кнопок обновления. Улучшены проверка загруженного EXE и откат при неудачном запуске.
 
-При переходе с v7.9.7 или более ранней версии скачайте ZIP и распакуйте его в папку с правом записи. Дальше проверка обновлений доступна при запуске и в разделе «Инструменты».
+Если в v7.10.0 плохо видны кнопки обновления, скачайте Windows ZIP со страницы релиза и распакуйте его в отдельную папку.
 
 ## English
 
-- Added Windows EXE updates. The editor displays the version and release notes and installs the update after you confirm.
-- The catalog and inventory now keep independent sort settings.
-- The scanner tries the fallback item table when the preferred base game or DLC table is damaged.
-- The right pane in the legacy Tk interface keeps its position when returning from Tools.
-- The Windows batch files select a compatible version of Python for running and building the editor.
+- Faster searches, tab switching and refreshes in large item lists.
+- Fixed item selection after opening another save or filtering the list. Switching tabs now keeps the quantity you typed.
+- Added safeguards for CSV exports, save copies and overwrites. The editor checks again for external changes before replacing a save.
+- Fixed lost item and DLC translations after rescanning or restarting.
+- Made controls, long names and reports easier to read on small screens.
+- Improved update button contrast, verification of the downloaded EXE and rollback if the new version fails to start.
 
-If you are upgrading from v7.9.7 or earlier, download the ZIP and extract it to a writable folder. Future updates are available at startup and under Tools.
+If the update buttons are hard to see in v7.10.0, download the Windows ZIP from the release page and extract it to a separate folder.

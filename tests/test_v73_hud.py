@@ -1,5 +1,4 @@
 """Visual beta regression tests: no stale theme/active timers or ghost search data."""
-from pathlib import Path
 from unittest.mock import patch
 import os
 import tempfile
@@ -7,7 +6,6 @@ import unittest
 
 from app import Editor
 from hud_art import HUDTab, strip
-from PIL import Image
 
 class HUDAppearanceTests(unittest.TestCase):
     def setUp(self):

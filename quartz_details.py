@@ -140,12 +140,11 @@ def enrich_english_descriptions(catalog, folder):
                 continue
             text = template['name']
             # These verified effects have one unsigned integer and optional %%.
-            if template['arguments'] != 1 or text.count('%d') != 1:
+            unescaped = text.replace('%%', '')
+            if (template['arguments'] != 1 or unescaped.count('%d') != 1
+                    or '%' in unescaped.replace('%d', '')):
                 continue
-            try:
-                text = text % value
-            except (ValueError, TypeError, OverflowError):
-                continue
+            text = text % value
             if text not in lines:
                 lines.append(text); sources.append(f't_itemhelp.tbl#{effect_id}')
         for art_id in item.get('arts', []):
@@ -154,7 +153,8 @@ def enrich_english_descriptions(catalog, folder):
                 text = art['name']+'\n'+art['description']
                 if text not in lines:
                     lines.append(text); sources.append(f't_magic.tbl#{art_id}')
-        if lines:
-            item['generated_description'] = '\n\n'.join(lines)
+        description = '\n\n'.join(lines)
+        if description and len(description) <= 16384:
+            item['generated_description'] = description
             item['generated_description_locale'] = 'en'
             item['generated_description_sources'] = sources

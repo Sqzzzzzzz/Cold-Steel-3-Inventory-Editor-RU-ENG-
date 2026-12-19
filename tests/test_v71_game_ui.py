@@ -10,7 +10,6 @@ import unittest
 from unittest.mock import patch
 
 from app import Editor
-from catalog_visibility import is_visible_item
 from cs3_save import CS3Save
 from game_scan import load_settings,save_settings
 from test_v70_release_regressions import synthetic_save

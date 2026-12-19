@@ -1,7 +1,6 @@
 """Regressions confirmed by an independent review of v7.9.5."""
 import csv
 import os
-from pathlib import Path
 from unittest.mock import patch
 
 import pytest

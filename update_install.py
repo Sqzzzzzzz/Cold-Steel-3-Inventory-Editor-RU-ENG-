@@ -6,6 +6,7 @@ from contextlib import contextmanager
 import ctypes
 from ctypes import wintypes
 import hashlib
+import logging
 import os
 from pathlib import Path
 import re
@@ -20,11 +21,13 @@ import time
 from app_info import APP_NAME
 
 
+logger = logging.getLogger(__name__)
 UPDATE_DIRECTORY_PREFIX = 'cs3-editor-update-'
 STAGED_EXECUTABLE_NAME = 'update-new.exe'
 _HELPER_NAME = 'update-helper.exe'
 _READY_NAME = 'ready'
 _FAILED_NAME = 'failed'
+_COMPLETED_NAME = 'completed'
 _WAIT_MS = 60_000
 _REPLACE_SECONDS = 12
 _STARTUP_SECONDS = 60
@@ -171,13 +174,21 @@ def _copy_for_replacement(source: Path, target: Path) -> Path:
     return path
 
 
-def _replace_when_ready(source: Path, target: Path, expected_current_digest: str) -> None:
+def _verified_replacement(path: Path, digest: str) -> bool:
+    return path.is_file() and path.resolve(strict=True) == path and _sha256(path) == digest
+
+
+def _replace_when_ready(source: Path, target: Path, expected_current_digest: str,
+                        expected_source_digest: str) -> None:
     # The PyInstaller bootloader can still hold the executable after Python exits.
     deadline = time.monotonic() + _REPLACE_SECONDS
     while True:
         try:
             if _sha256(_regular_executable(target)) != expected_current_digest:
                 raise OSError('The installed editor changed while waiting for replacement')
+            # Either file can change during a sharing violation or while awaiting GUI startup.
+            if not _verified_replacement(source, expected_source_digest):
+                raise ValueError('The staged update changed after verification')
             os.replace(source, target)
             return
         except PermissionError as exc:
@@ -205,18 +216,23 @@ def _replace_and_restart(target: Path, helper: Path, staged: Path, expected_dige
         raise ValueError('The installed editor changed before the update could be applied')
     replacement = _copy_for_replacement(staged, target)
     try:
-        if _sha256(replacement) != expected_digest:
-            raise ValueError('The staged update changed after verification')
         backup = _copy_for_replacement(helper, target)
         keep_backup = False
         try:
-            _replace_when_ready(replacement, target, original_digest)
+            if not _verified_replacement(backup, original_digest):
+                raise ValueError('The backup changed before installation')
+            _replace_when_ready(replacement, target, original_digest, expected_digest)
             try:
                 app = _spawn(target, ['--cleanup-update', str(helper.parent)], target.parent)
                 started = _wait_for_gui(app, helper.parent / _READY_NAME)
             except OSError as exc:
                 try:
-                    _replace_when_ready(backup, target, expected_digest)
+                    if not _verified_replacement(backup, original_digest):
+                        # The running helper is a second copy of the previous editor.
+                        fresh_backup = _copy_for_replacement(helper, target)
+                        _discard(backup)
+                        backup = fresh_backup
+                    _replace_when_ready(backup, target, expected_digest, original_digest)
                 except (OSError, ValueError) as restore_error:
                     keep_backup = True
                     raise OSError(f'Could not restore the previous executable. Backup: {backup}. '
@@ -225,6 +241,12 @@ def _replace_and_restart(target: Path, helper: Path, staged: Path, expected_dige
             if not started:
                 keep_backup = True
                 raise OSError(f'The updated editor did not confirm startup. Previous executable backup: {backup}')
+            # The editor may close before its cleanup thread can delete the locked helper.
+            # Only mark a directory for next-launch cleanup after consuming its ready signal.
+            try:
+                (helper.parent / _READY_NAME).rename(helper.parent / _COMPLETED_NAME)
+            except OSError as error:
+                logger.warning('Could not mark update for next-launch cleanup: %s', error)
         finally:
             if not keep_backup:
                 _discard(backup)
@@ -283,6 +305,7 @@ def _clean_update_directory(directory: Path) -> None:
             (directory / STAGED_EXECUTABLE_NAME).unlink(missing_ok=True)
             (directory / _READY_NAME).unlink(missing_ok=True)
             (directory / _FAILED_NAME).unlink(missing_ok=True)
+            (directory / _COMPLETED_NAME).unlink(missing_ok=True)
             directory.rmdir()
             return
         except PermissionError:
@@ -293,9 +316,16 @@ def _clean_update_directory(directory: Path) -> None:
             return
 
 
+def _start_cleanup(work, *args) -> None:
+    try:
+        Thread(target=work, args=args, daemon=True).start()
+    except (RuntimeError, OSError) as error:
+        logger.warning('Could not start update cleanup: %s', error)
+
+
 def cleanup_update_files(directory: Path) -> None:
     """Remove known staging files after Windows unlocks the updater executable."""
-    Thread(target=_clean_update_directory, args=(directory,), daemon=True).start()
+    _start_cleanup(_clean_update_directory, directory)
 
 
 def _clean_failed_updates() -> None:
@@ -305,13 +335,13 @@ def _clean_failed_updates() -> None:
             directory = _update_directory(candidate)
         except (OSError, ValueError, RuntimeError):
             continue
-        if (directory / _FAILED_NAME).is_file():
+        if (directory / _FAILED_NAME).is_file() or (directory / _COMPLETED_NAME).is_file():
             _clean_update_directory(directory)
 
 
 def cleanup_failed_updates() -> None:
-    """Remove only staging directories explicitly marked by a failed helper."""
-    Thread(target=_clean_failed_updates, daemon=True).start()
+    """Retry cleanup for staging directories explicitly marked by a finished helper."""
+    _start_cleanup(_clean_failed_updates)
 
 
 def mark_update_ready(directory: Path) -> None:

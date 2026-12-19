@@ -13,25 +13,25 @@ import hashlib
 import io
 import os
 from pathlib import Path
-import shutil
-import tempfile
 
 from beta_config import seed_beta_profile
 from catalog_core import load_catalog_json, save_catalog_json, user_catalog_path, parse_item_tbl, clear_codes
-from catalog_locale import catalog_locale, english_catalog, CYRILLIC
+from catalog_locale import catalog_locale, english_catalog, clean_english_cache, CYRILLIC, merge_scanned_records
 from catalog_visibility import is_visible_item, NON_INVENTORY_ITEM_IDS
 from cs3_save import CS3Save, get_diff_summary
 from dlc_translation import KNOWN_RUSSIAN_DLC
 from game_scan import config_dir, find_game_install, load_settings, save_settings, scan_game_tables
 from save_scan import newest_compatible_save, save_directories
+from save_io import atomic_write, csv_destination
 from quartz_details import generated_help
 
 
 class EditorCore:
     def __init__(self):
         self.persistence_warning = ''
+        self.scan_cache_warning = ''
         try:seed_beta_profile()
-        except OSError as exc:self.persistence_warning=str(exc)
+        except (OSError, UnicodeError) as exc:self.persistence_warning=str(exc)
         self.settings = load_settings()
         self.language = self.settings.get('language', 'ru')
         self.favorites = {int(x) for x in self.settings.get('favorites', []) if str(x).isdigit()}
@@ -40,8 +40,10 @@ class EditorCore:
         self.save: CS3Save | None = None
         self.undo_stack: deque[bytes] = deque(maxlen=20)
         self.base = self._read_catalog(config_dir() / 'catalog_scanned.json')
-        self.english = self._read_catalog(config_dir() / 'catalog_english.json')
-        if self.english and not english_catalog(self.english):self.english={}
+        self.english = clean_english_cache(self._read_catalog(config_dir() / 'catalog_english.json'))
+        if self.english and not english_catalog(self.english):
+            # A DLC-only cache can have no base-game language anchors.
+            self.english = {i:r for i,r in self.english.items() if r.get('_locale')=='en'}
         self.overrides = self._read_catalog(user_catalog_path())
         self.catalog: dict[int,dict] = {}
         self.rebuild_catalog()
@@ -58,7 +60,7 @@ class EditorCore:
         try:
             save_settings(self.settings)
             self.persistence_warning=''
-        except OSError as exc:self.persistence_warning=str(exc)
+        except (OSError, UnicodeError) as exc:self.persistence_warning=str(exc)
 
     def rebuild_catalog(self):
         # Older localized caches have no per-record locale. Detect their base
@@ -135,8 +137,17 @@ class EditorCore:
         records=load_catalog_json(path) if path.suffix.lower()=='.json' else parse_item_tbl(path)
         if not english_catalog(records):
             raise ValueError('Select an original English catalog. This file contains Russian or another language.')
-        records={i:{**{k:v for k,v in self.catalog.get(i,{}).items()
-                        if not k.startswith('generated_description')},**r,'_locale':'en'} for i,r in records.items()}
+        # A name-only pack may borrow game metadata, but never a translated
+        # description. A single Russian string would invalidate the EN cache.
+        metadata = ('kind', 'category', 'type_code', 'character', 'element',
+                    'rarity', 'stats', 'effects', 'arts', '_source')
+        for item_id, record in records.items():
+            native = self.catalog.get(item_id, {})
+            fields = {k: native[k] for k in metadata if k in native}
+            previous = self.english.get(item_id, {})
+            if 'description' not in record and 'description' in previous:
+                fields['description'] = previous['description']
+            records[item_id] = {**fields, **record, '_locale': 'en'}
         # A base-game table must not erase previously imported DLC translations.
         records={**self.english,**records}
         save_catalog_json(config_dir()/'catalog_english.json',records)
@@ -156,32 +167,27 @@ class EditorCore:
     def apply_scan_result(self,result):
         if not result.files: raise ValueError('No readable item tables found')
         root=result.root
-        detected_locale=catalog_locale(result.items)
-        new_base={i:dict(v) for i,v in self.base.items()}
-        for i,record in result.items.items():
-            prior=new_base.get(i,{})
-            current=dict(record)
-            current.setdefault('_locale',detected_locale)
-            old_name=str(prior.get('name',''))
-            # An original English scan must not erase an existing localized RU entry.
-            prior_locale=prior.get('_locale') or self._base_locale
-            if (old_name and (prior_locale=='ru' or CYRILLIC.search(old_name))
-                    and current['_locale']=='en'):
-                current['name']=prior['name']
-                current['description']=prior.get('description','')
-                current['_locale']='ru'
-            new_base[i]={**prior,**current}
-        # Restore verified custom Russian names rather than erase them on scan.
-        save_catalog_json(config_dir()/'catalog_scanned.json',new_base)
-        english_updates={i:record for i,record in result.items.items()
-                         if record.get('_locale',detected_locale)=='en'}
+        new_base, english_updates = merge_scanned_records(self.base, result.items)
         new_english={**self.english,**english_updates}
-        if english_updates:save_catalog_json(config_dir()/'catalog_english.json',new_english)
+        # A readable scan remains usable even with a read-only or partly
+        # locked profile. Each cache is published atomically and independently.
+        caches = {'catalog_scanned.json': new_base}
+        if english_updates:
+            caches['catalog_english.json'] = new_english
+        warnings = []
+        for name, records in caches.items():
+            try:
+                save_catalog_json(config_dir()/name, records)
+            except (OSError, ValueError) as exc:
+                warnings.append(f'{name}: {exc}')
         self.base=new_base
         self.english=new_english
         self.rebuild_catalog()
         self.settings['game_root']=str(root)
         self._save_preferences()
+        if self.persistence_warning:
+            warnings.append(self.persistence_warning)
+        self.scan_cache_warning = '\n'.join(warnings)
         self.last_scan=result
         return result
 
@@ -213,10 +219,8 @@ class EditorCore:
         self.save.set_quantities(changes)
         if self.save.bytes()!=before:
             self.undo_stack.append(before)
-            for item_id in changes:
-                if item_id in self.recent:self.recent.remove(item_id)
-                self.recent.insert(0,item_id)
-            self.recent=self.recent[:24]
+            older = [i for i in self.recent if i not in changes]
+            self.recent = (list(reversed(changes))[:24] + older)[:24]
             self.persist_lists()
         return self.save.changed
 
@@ -254,16 +258,9 @@ class EditorCore:
         # Do not clear unsaved state: original opened save hasn't changed.
         return destination
 
-    def export_csv(self, destination):
+    def export_csv(self, destination: str | os.PathLike[str]) -> Path:
         if self.save is None or self.source is None:raise RuntimeError('No save loaded')
-        destination=Path(destination).expanduser()
-        if not destination.suffix:destination=destination.with_suffix('.csv')
-        destination=destination.resolve()
-        if (destination==self.source.resolve() or
-                (destination.exists() and self.source.exists() and destination.samefile(self.source))):
-            raise ValueError('CSV export cannot overwrite the opened save.')
-        if destination.suffix.lower()!='.csv':
-            raise ValueError('Choose a .csv file for inventory export.')
+        destination=csv_destination(destination,self.source)
         stream=io.StringIO(newline='')
         writer=csv.writer(stream);writer.writerow(['ID','Name','Qty'])
         for entry in self.save.items():
@@ -282,37 +279,13 @@ class EditorCore:
         if payload==current:return None
         stamp=datetime.now().strftime('%Y%m%d-%H%M%S-%f')
         backup=path.with_name(f'{path.stem}.{stamp}.bak')
-        created=False
-        try:
-            with backup.open('xb') as out:
-                created=True
-                out.write(current); out.flush();os.fsync(out.fileno())
-        except OSError:
-            if created:
-                try:backup.unlink()
-                except OSError:pass
-            raise
+        atomic_write(backup,current,replace=False)
         self._atomic_write(path,payload,expected=current)
         self.save=CS3Save(payload)
         self.undo_stack.clear()
         return backup
 
-    @staticmethod
-    def _atomic_write(path:Path,payload:bytes,*,replace=True,expected=None):
-        path.parent.mkdir(parents=True,exist_ok=True)
-        fd,temp=tempfile.mkstemp(prefix='.cs3-save-',suffix='.tmp',dir=path.parent)
-        try:
-            with os.fdopen(fd,'wb') as out:
-                out.write(payload);out.flush();os.fsync(out.fileno())
-            if expected is not None:
-                with path.open('rb') as stream:actual=stream.read(len(expected)+1)
-                if actual!=expected:
-                    raise RuntimeError('The original save was modified after loading; write cancelled')
-            if replace:os.replace(temp,path)
-            elif os.name=='nt':os.rename(temp,path)  # Windows rename never replaces an existing destination.
-            else:os.link(temp,path)  # Publish the complete temp file without a check/replace race.
-        finally:
-            if os.path.exists(temp):os.unlink(temp)
+    _atomic_write = staticmethod(atomic_write)
 
     def compare(self,path):
         if self.save is None:raise RuntimeError('No save loaded')

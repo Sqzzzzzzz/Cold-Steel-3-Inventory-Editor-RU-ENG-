@@ -10,10 +10,9 @@ import unittest
 from unittest.mock import patch
 
 os.environ.setdefault('QT_QPA_PLATFORM','offscreen')
-from PySide6.QtCore import Qt
 from PySide6.QtGui import QAction
 from PySide6.QtWidgets import QApplication,QLabel,QAbstractButton,QMessageBox
-from catalog_core import parse_item_tbl,load_catalog_json,save_catalog_json
+from catalog_core import parse_item_tbl,save_catalog_json
 from catalog_locale import catalog_locale
 from cs3_save import CS3Save,TABLE_OFFSET,TABLE_END,RECORD_COUNT
 from game_icons import icon_key,quartz_rarity

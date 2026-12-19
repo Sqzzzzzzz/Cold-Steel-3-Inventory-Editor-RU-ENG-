@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
-import shutil
+from save_io import atomic_write
 
 BETA_FOLDER = 'CS3InventoryEditor_BETA'
 STABLE_FOLDER = 'CS3InventoryEditor'
@@ -23,23 +23,31 @@ def beta_dir() -> Path:
     return user_root()/BETA_FOLDER
 
 
+def _seed_file(source: Path, destination: Path, limit: int) -> None:
+    if destination.exists() or source.is_symlink() or not source.is_file():
+        return
+    with source.open('rb') as stream:
+        payload = stream.read(limit + 1)
+    if len(payload) <= limit:
+        try:
+            atomic_write(destination, payload, replace=False)
+        except FileExistsError:
+            # A second launch may have populated the new profile meanwhile.
+            if not destination.is_file():
+                raise
+
+
 def seed_beta_profile() -> Path:
     """One-time selective copy of known settings/cache files from stable profile."""
     stable=user_root()/STABLE_FOLDER
     beta=beta_dir()
     beta.mkdir(parents=True,exist_ok=True)
     for name in CATALOG_FILES:
-        src=stable/name
-        dst=beta/name
-        if (not dst.exists() and src.is_file() and not src.is_symlink()
-                and src.stat().st_size <= MAX_CATALOG):
-            shutil.copy2(src,dst)
+        _seed_file(stable/name, beta/name, MAX_CATALOG)
     old_icons=stable/'icons'/'original'
     new_icons=beta/'icons'/'original'
     if old_icons.is_dir():
         new_icons.mkdir(parents=True,exist_ok=True)
         for source in old_icons.glob('*.png'):
-            dest=new_icons/source.name
-            if not dest.exists() and source.is_file() and not source.is_symlink() and source.stat().st_size<=2*1024*1024:
-                shutil.copy2(source,dest)
+            _seed_file(source, new_icons/source.name, 2*1024*1024)
     return beta

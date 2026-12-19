@@ -1,6 +1,6 @@
 <div align="center">
 
-# Cold Steel III Inventory Editor v7.10.0
+# Cold Steel III Inventory Editor v7.10.1
 
 **Unofficial save inventory editor for _The Legend of Heroes: Trails of Cold Steel III_**
 **Неофициальный редактор инвентаря сохранений для _The Legend of Heroes: Trails of Cold Steel III_**

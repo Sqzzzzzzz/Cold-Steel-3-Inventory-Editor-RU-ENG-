@@ -3,12 +3,10 @@ import json
 import os
 import tempfile
 import unittest
-from pathlib import Path
 from unittest.mock import patch
 import tkinter as tk
 
 from app import Editor
-from catalog_core import load_catalog_json
 from game_scan import config_dir
 
 class ExternalPackTests(unittest.TestCase):

@@ -11,7 +11,6 @@ from PySide6.QtCore import QPoint
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QFileDialog, QMessageBox
 from qt_window import MainWindow
-from cs3_save import CS3Save
 from test_game_scan import make_tbl
 from test_v70_release_regressions import synthetic_save
 
